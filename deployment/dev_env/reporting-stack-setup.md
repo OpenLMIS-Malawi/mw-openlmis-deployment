@@ -14,7 +14,7 @@ copy this to prod without first repeating the RDS preflight there.
 ```
                             lmis-dev.health.gov.mw
                             ┌────────────────────────────────────┐
-RDS PG14                    │  OpenLMIS services (compose proj 1)│
+RDS PG17                    │  OpenLMIS services (compose proj 1)│
 malawi-dev-postgresql-db    │  ─ requisition, referencedata, ... │
         │                   │                                    │
         └─ logical          │  Reporting-stack (compose proj 2)  │
@@ -193,8 +193,10 @@ issue outside a Jenkins run. Path must match `REPORTING_REMOTE_PATH` in
 
 ## Step 1 — RDS preflight (one-time)
 
-The Malawi dev DB is RDS PG14, parameter group `postgres14`. Logical
-replication is almost certainly off — none of the OLMIS services need it.
+The Malawi dev DB is RDS PG17 (upgraded from 14 on 2026-12-03, MW-1529),
+parameter group `malawi-dev-postgres17`, which already has every setting from
+step 1a plus `max_slot_wal_keep_size=2048`. The steps below are kept for a
+fresh instance or a new parameter group.
 
 > **`keep` vs `wipe`.** These steps bootstrap the source DB once. Steps 1a–1c
 > (logical replication, reboot, `rds_replication` grant) are permanent — they
@@ -209,18 +211,19 @@ replication is almost certainly off — none of the OLMIS services need it.
 
 ### 1a. Enable logical replication on the parameter group
 
-In AWS console (or via CLI), edit parameter group `postgres14`:
+In AWS console (or via CLI), edit the instance's custom parameter group:
 
 | Parameter                          | Value | Notes                                              |
 | ---------------------------------- | ----- | -------------------------------------------------- |
 | `rds.logical_replication`          | `1`   | Required. Static — sets `wal_level=logical`, needs reboot. |
-| `max_wal_senders`                  | `20`  | Already 20 on dev — leave as-is.                   |
+| `max_wal_senders`                  | `20`  | RDS raises it to 35 itself with logical replication on. |
 | `max_replication_slots`            | `20`  | Already 20 on dev — leave as-is.                   |
 | `max_logical_replication_workers`  | `4`   | Optional, only matters if many subscribers.        |
+| `max_slot_wal_keep_size`           | `2048`| Caps WAL kept for a stalled slot (MB); the slot is invalidated instead of filling storage. |
 
 > On the dev box, `max_wal_senders`/`max_replication_slots` were already 20, so
 > `rds.logical_replication=1` is the only required change. If the attached group
-> is `default.postgres14` it cannot be edited — create a custom group, set the
+> is a `default.postgresNN` group it cannot be edited — create a custom group, set the
 > parameter, and associate it (association also requires a reboot).
 
 ### 1b. Reboot the RDS instance
@@ -267,7 +270,7 @@ reporting-stack platform, but adapted to apply directly to RDS.
 > preflight fails if the three drift apart.
 
 ```sql
--- Heartbeat: prevents WAL accumulation during idle periods
+-- Heartbeat: prevents WAL accumulation during idle periods; must be in the publication (PG 15+ pgoutput skips transactions with no published table)
 CREATE TABLE IF NOT EXISTS public.reporting_heartbeat (
   id INT PRIMARY KEY DEFAULT 1,
   ts TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -288,6 +291,7 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'dbz_publication') THEN
     CREATE PUBLICATION dbz_publication FOR TABLE
       public.debezium_signal,
+      public.reporting_heartbeat,
       referencedata.facilities,
       referencedata.programs,
       referencedata.geographic_zones,
@@ -309,6 +313,7 @@ END $$;
 -- Re-set the table list to handle drop-and-recreate (e.g. Flyway re-init).
 ALTER PUBLICATION dbz_publication SET TABLE
   public.debezium_signal,
+  public.reporting_heartbeat,
   referencedata.facilities,
   referencedata.programs,
   referencedata.geographic_zones,
@@ -351,7 +356,7 @@ connector template now reads `"database.sslmode": "${SOURCE_PG_SSLMODE}"`,
 needed at deploy time.
 
 Why `require`: RDS accepts both SSL and plaintext by default, but if the
-`postgres14` parameter group has `rds.force_ssl=1`, plaintext is **rejected**
+parameter group has `rds.force_ssl=1` (the default from the `postgres15` family on, and set on dev), plaintext is **rejected**
 and the connector would fail without it. `require` encrypts in transit with no
 extra setup. `verify-full` (server-cert verification) is a later hardening
 step — it needs the RDS CA bundle mounted into the kafka-connect image.
