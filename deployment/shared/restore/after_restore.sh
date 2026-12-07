@@ -42,7 +42,7 @@ echo "Success: Sensitive data cleared."
 # reporting-stack-setup.md. Keep the table list in sync with that doc and with
 # SOURCE_PG_TABLE_ALLOWLIST in malawi-configuration/.env.reporting-stack.
 cdc_sql=$(cat <<'EOF'
--- Heartbeat: prevents WAL accumulation during idle periods.
+-- Heartbeat: prevents WAL accumulation during idle periods; must be in the publication (PG 15+ pgoutput skips transactions with no published table).
 CREATE TABLE IF NOT EXISTS public.reporting_heartbeat (
   id INT PRIMARY KEY DEFAULT 1,
   ts TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -63,6 +63,7 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'dbz_publication') THEN
     CREATE PUBLICATION dbz_publication FOR TABLE
       public.debezium_signal,
+      public.reporting_heartbeat,
       referencedata.facilities,
       referencedata.programs,
       referencedata.geographic_zones,
@@ -86,6 +87,7 @@ END $$;
 -- recreated tables from publications).
 ALTER PUBLICATION dbz_publication SET TABLE
   public.debezium_signal,
+  public.reporting_heartbeat,
   referencedata.facilities,
   referencedata.programs,
   referencedata.geographic_zones,
