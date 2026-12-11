@@ -17,13 +17,21 @@ different on UAT and the order to do things in.
 | ------------------------ | ------------------------------------- | ------------------------------------------------- |
 | OLMIS + reporting host   | `lmis-dev.health.gov.mw`              | `lmis-uat.health.gov.mw`                          |
 | AWS region (RDS)         | `us-east-1`                           | `eu-west-1`                                       |
-| RDS instance             | `malawi-dev-postgresql-db`            | the UAT instance (host in `spring.datasource.url` of the `uat` `.env`) |
+| RDS instance             | `malawi-dev-postgresql-db`            | `malawi-uat-postgresql-db` (host in `spring.datasource.url` of the `uat` `.env`) |
+| RDS version / parameter group | PG17, `malawi-dev-postgres17`    | PG17, `malawi-uat-postgres17` (upgraded from 14 on 2026-12-07, MW-1529) |
 | Deploy script            | `deployment/dev_env/deploy_to_dev_env.sh` | `deployment/uat_env/deploy_to_uat_env.sh`     |
 | Config branch            | `malawi-configuration` `master`       | `malawi-configuration` `uat`                      |
 | Legacy reporting host    | `reporting-lmis-dev.health.gov.mw`    | `reporting-lmis-uat.health.gov.mw`                |
 
 UAT mirrors production sizing, so check capacity (Step 0a) rather than
 assuming dev's numbers.
+
+> **Do not run the UAT job with `KEEP_OR_WIPE=wipe` while production is on
+> PostgreSQL 14.** `wipe` restores UAT from the latest production snapshot
+> (`.env-restore` on the `uat` config branch: `SOURCE_INSTANCE=malawi-postgresql-db`,
+> `DB_PARAMETER_GROUP_NAME=postgres14`), which puts UAT back on 14. Once
+> production is upgraded, point `DB_PARAMETER_GROUP_NAME` at a `postgres17`
+> group with `rds.logical_replication=1` before the next `wipe`.
 
 ---
 
