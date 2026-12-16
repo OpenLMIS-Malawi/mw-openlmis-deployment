@@ -39,7 +39,7 @@ services:
     logging: *default-logging
 
   openlmis-ui:
-    image: openlmis/openlmis-ui:0.1.0-SNAPSHOT
+    image: openlmismw/openlmis-ui:0.1.0-SNAPSHOT
     env_file: .env
     environment:
       BASE_PATH: /v2
