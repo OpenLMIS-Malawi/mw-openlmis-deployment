@@ -29,6 +29,7 @@ export DOCKER_CERT_PATH="${PWD}/../../credentials"
 ../shared/init_env.sh
 
 /usr/local/bin/docker-compose pull
+/usr/local/bin/docker-compose build --pull ui
 
 # $1 is vestigial (restart_or_restore.sh + restart.sh key off the KEEP_OR_WIPE
 # env var, not this arg). Default it so `set -u` doesn't abort when Jenkins
